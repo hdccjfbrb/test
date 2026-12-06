@@ -1,0 +1,142 @@
+/* Host-side renderer: builds the same UI as firmware/Core/Src/ui.c and
+ * dumps LVGL framebuffer snapshots as PPM. */
+#include "lvgl.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define LCD_WIDTH   80
+#define LCD_HEIGHT  160
+#define BAND_H      40
+#define MARQUEE_STEP_MS 12
+#define MARQUEE_PIXELS  2
+
+static lv_obj_t *s_marquee;
+static uint32_t  s_frames;
+static uint32_t  g_tick;
+void board_led_set(int on) { (void)on; }
+static uint32_t tick_cb(void) { return g_tick; }
+
+static void marquee_exec(void *var, int32_t value) { lv_obj_set_x((lv_obj_t *)var, value); }
+
+static void stats_timer_cb(lv_timer_t *t)
+{
+    lv_obj_t *label = (lv_obj_t *)lv_timer_get_user_data(t);
+    char buf[40];
+    s_frames++;
+    lv_snprintf(buf, sizeof(buf), "%u fps", (unsigned)s_frames);
+    lv_label_set_text(label, buf);
+    s_frames = 0;
+}
+
+static void marquee_completed_cb(lv_anim_t *a);
+
+static void marquee_start(void)
+{
+    int32_t text_w = lv_obj_get_width(s_marquee);
+    uint32_t dist = (uint32_t)(LCD_WIDTH + text_w);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_marquee);
+    lv_anim_set_exec_cb(&a, marquee_exec);
+    lv_anim_set_values(&a, LCD_WIDTH, -text_w);
+    lv_anim_set_path_cb(&a, lv_anim_path_linear);
+    lv_anim_set_duration(&a, (dist / MARQUEE_PIXELS) * MARQUEE_STEP_MS);
+    lv_anim_set_completed_cb(&a, marquee_completed_cb);
+    lv_anim_start(&a);
+}
+static void marquee_completed_cb(lv_anim_t *a) { (void)a; marquee_start(); }
+
+static void build_ui(void)
+{
+    lv_obj_t *scr = lv_screen_active();
+    lv_obj_set_style_bg_color(scr, lv_color_hex(0x101820), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *title = lv_label_create(scr);
+    lv_label_set_text(title, "WeAct Studio\nMiniSTM32H7xx");
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_8, 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(0x9FB4C8), 0);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 5);
+
+    lv_obj_t *band = lv_obj_create(scr);
+    lv_obj_remove_style_all(band);
+    lv_obj_set_size(band, LCD_WIDTH, BAND_H);
+    lv_obj_align(band, LV_ALIGN_TOP_MID, 0, 52);
+    lv_obj_set_style_bg_color(band, lv_color_hex(0x1E6FD9), 0);
+    lv_obj_set_style_bg_grad_color(band, lv_color_hex(0x8B3FC4), 0);
+    lv_obj_set_style_bg_grad_dir(band, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(band, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(band, 0, 0);
+    lv_obj_remove_flag(band, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(band, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+
+    s_marquee = lv_label_create(band);
+    lv_label_set_text(s_marquee, "Hello world!");
+    lv_obj_set_style_text_font(s_marquee, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_color(s_marquee, lv_color_white(), 0);
+    lv_obj_set_y(s_marquee, (BAND_H - lv_obj_get_height(s_marquee)) / 2);
+
+    lv_obj_t *stats = lv_label_create(scr);
+    lv_label_set_text(stats, "Hello!");
+    lv_obj_set_style_text_font(stats, &lv_font_montserrat_8, 0);
+    lv_obj_set_style_text_color(stats, lv_color_hex(0x9FB4C8), 0);
+    lv_obj_align(stats, LV_ALIGN_BOTTOM_MID, 0, -6);
+    lv_timer_create(stats_timer_cb, 1000, stats);
+
+    lv_obj_update_layout(scr);
+    marquee_start();
+}
+
+static uint8_t fb[LCD_WIDTH * LCD_HEIGHT * 2];
+static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    (void)area; (void)px;
+    lv_display_flush_ready(disp);
+}
+
+static void dump_ppm(const char *name)
+{
+    FILE *f = fopen(name, "wb");
+    fprintf(f, "P6\n%d %d\n255\n", LCD_WIDTH, LCD_HEIGHT);
+    for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; i++) {
+        uint16_t p; memcpy(&p, &fb[i * 2], 2);
+        uint8_t r = ((p >> 11) & 0x1F), g = ((p >> 5) & 0x3F), b = (p & 0x1F);
+        fputc((r << 3) | (r >> 2), f);
+        fputc((g << 2) | (g >> 4), f);
+        fputc((b << 3) | (b >> 2), f);
+    }
+    fclose(f);
+    printf("wrote %s\n", name);
+}
+
+int main(int argc, char **argv)
+{
+    const char *prefix = argc > 1 ? argv[1] : "frame";
+    int nframes = argc > 2 ? atoi(argv[2]) : 3;
+    int extra_ms = argc > 3 ? atoi(argv[3]) : 400;
+
+    lv_init();
+    lv_tick_set_cb(tick_cb);
+
+    lv_display_t *disp = lv_display_create(LCD_WIDTH, LCD_HEIGHT);
+    lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_flush_cb(disp, flush_cb);
+    lv_display_set_buffers(disp, fb, NULL, sizeof(fb), LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_default(disp);
+
+    build_ui();
+
+    for (int i = 0; i < nframes; i++) {
+        for (int t = 0; t < extra_ms; t += 5) {
+            g_tick += 5;
+            lv_timer_handler();
+        }
+        char name[128];
+        snprintf(name, sizeof(name), "%s%d.ppm", prefix, i);
+        dump_ppm(name);
+    }
+    return 0;
+}

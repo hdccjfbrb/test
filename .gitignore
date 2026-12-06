@@ -1,0 +1,21 @@
+# toolchain installed by firmware/tools/fetch_zig.py (~300 MB, do not commit)
+firmware/tools/zig/
+
+# build artifacts (the final build/firmware.hex and .bin ARE committed,
+# see the "release" copies in firmware/release/)
+firmware/build/*.o
+firmware/build/*.d
+firmware/build/**/*.o
+firmware/build/**/*.d
+firmware/build/*.map
+firmware/build/*.elf
+
+# Python
+__pycache__/
+*.pyc
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
