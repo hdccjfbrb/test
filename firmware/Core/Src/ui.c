@@ -23,7 +23,8 @@ extern const lv_font_t lv_font_montserrat_20;
 #define MARQUEE_PIXELS  2       /* pixels per step -> ~166 px/s          */
 
 static lv_obj_t *s_marquee;
-static uint32_t  s_frames;
+static uint32_t  s_frames;          /* frames drawn during the last second */
+static uint32_t  s_fps;             /* last measured value                 */
 
 /* ------------------------------------------------------------------------- */
 /* marquee                                                                   */
@@ -59,17 +60,26 @@ static void marquee_completed_cb(lv_anim_t *a)
 /* stats                                                                     */
 /* ------------------------------------------------------------------------- */
 
+/* Called on every rendered frame (LV_EVENT_RENDER_READY). Counting here is
+ * what makes the "N fps" label a real measurement instead of the 1 Hz timer
+ * frequency. */
+static void frame_rendered_cb(lv_event_t *e)
+{
+  LV_UNUSED(e);
+  s_frames++;
+}
+
+/* Once a second: show the measured frame rate and toggle the heartbeat LED. */
 static void stats_timer_cb(lv_timer_t *t)
 {
   lv_obj_t *label = (lv_obj_t *)lv_timer_get_user_data(t);
   char buf[40];
 
-  s_frames++;
-  lv_snprintf(buf, sizeof(buf), "%u fps", (unsigned)s_frames);
-  lv_label_set_text(label, buf);
+  s_fps = s_frames;
   s_frames = 0;
+  lv_snprintf(buf, sizeof(buf), "%u fps", (unsigned)s_fps);
+  lv_label_set_text(label, buf);
 
-  /* heartbeat LED: 1 Hz */
   static uint32_t blinks;
   board_led_set((blinks++ & 1U) ? 1 : 0);
 }
@@ -115,6 +125,12 @@ void board_lvgl_build_ui(void)
   lv_obj_set_style_text_font(s_marquee, &lv_font_montserrat_20, 0);
   lv_obj_set_style_text_color(s_marquee, lv_color_white(), 0);
   lv_obj_set_y(s_marquee, (BAND_H - lv_obj_get_height(s_marquee)) / 2);
+
+  /* count real rendered frames, not timer ticks (see frame_rendered_cb) */
+  lv_display_t *disp = lv_obj_get_display(scr);
+  if (disp != NULL) {
+    lv_display_add_event_cb(disp, frame_rendered_cb, LV_EVENT_RENDER_READY, NULL);
+  }
 
   /* stats label (also proves that the GUI is alive) */
   lv_obj_t *stats = lv_label_create(scr);
