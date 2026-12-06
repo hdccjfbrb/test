@@ -3,8 +3,10 @@
  * @file    Core/Src/systick.c
  * @brief   Free running 1 ms tick (SysTick) and blocking delay.
  *
- * SysTick is clocked from AXI clock / 8 (= 25 MHz at 400 MHz CPU) so the tick
- * is correct regardless of the AXI divider configuration.
+ * SysTick uses the processor clock (CLKSOURCE = 1), i.e. the CPU frequency.
+ * NOTE: the H7 core (Cortex-M7) does NOT support the /8 external reference
+ * of older cores - writing "AHB/8" here would make the tick 8x too fast and
+ * every ST7735 power-up delay 8x too short, which keeps the panel blank.
  ******************************************************************************
  */
 
@@ -19,8 +21,17 @@ void SysTick_Handler(void)
 
 void systick_init(void)
 {
-  /* reload = (AXI / 8) / 1000 - 1 = 24999 @ 200 MHz AXI */
-  SysTick_Config(HAL_RCC_GetHCLKFreq() / 8U / 1000U);
+  /* SysTick_Config() sets CLKSOURCE = 1 (processor clock), so the reload must
+   * be based on the *current* CPU clock. HAL_Init() calls HAL_InitTick()
+   * before clock_init(), i.e. while the CPU still runs from HSI, so the value
+   * has to be read from the RCC registers instead of a cached constant. */
+  uint32_t cpu_hz = HAL_RCC_GetSysClockFreq();
+  if (cpu_hz == 0U) {
+    cpu_hz = HSI_VALUE;
+  }
+  if (SysTick_Config(cpu_hz / 1000U) != 0U) {
+    ERROR_HANDLER();
+  }
   NVIC_SetPriority(SysTick_IRQn, TICK_INT_PRIORITY);
 }
 

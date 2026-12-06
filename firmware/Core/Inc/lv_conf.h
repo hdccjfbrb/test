@@ -66,8 +66,12 @@
 #define LV_USE_ASSERT_STYLE         0
 #define LV_USE_ASSERT_MEM_INTEGRITY 0
 #define LV_USE_ASSERT_OBJ           0
+/* An LVGL failure is a bug: stop the CPU with the LED flashing instead of
+ * silently continuing with half-built objects (that is what masks problems
+ * on a board without a debugger). */
 #define LV_ASSERT_HANDLER_INCLUDE   <stdint.h>
-#define LV_ASSERT_HANDLER           do {} while (0);
+void lv_assert_failed(void);
+#define LV_ASSERT_HANDLER           lv_assert_failed();
 
 /*========================
  * FEATURE CONFIGURATION

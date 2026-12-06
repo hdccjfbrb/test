@@ -23,6 +23,17 @@ void gpio_init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(LED_GPIO_Port, &GPIO_InitStruct);
 
+  /* Back light pin: PE10 drives the gate of a P-channel MOSFET (FET1 on the
+   * schematic), so LOW = light ON and HIGH = light OFF. It is later switched
+   * to the TIM1_CH2N alternate function; until then it must be driven HIGH,
+   * otherwise the panel lights up before the first frame is drawn. */
+  HAL_GPIO_WritePin(GPIOE, GPIO_PIN_10, GPIO_PIN_SET);
+  GPIO_InitStruct.Pin   = GPIO_PIN_10;
+  GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull  = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
+
   /* user key K1: closing to 3V3 */
   GPIO_InitStruct.Pin  = KEY_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;

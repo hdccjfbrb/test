@@ -244,10 +244,11 @@ Reset_Handler:
   /* zero .bss */
   ldr   r0, =_sbss
   ldr   r1, =_ebss
-  movs  r3, #0
+  movs  r3, #0              /* r3 = byte offset, always written as value 0 */
   b     4f
 3:
-  str   r3, [r0, r3]
+  movs  r4, #0
+  str   r4, [r0, r3]
   adds  r3, r3, #4
 4:
   adds  r4, r0, r3

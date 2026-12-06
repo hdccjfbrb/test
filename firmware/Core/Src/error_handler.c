@@ -21,3 +21,10 @@ void error_handler(const char *file, int line)
     }
   }
 }
+
+/* LVGL calls this through LV_ASSERT_HANDLER (see lv_conf.h). The LED pattern
+ * is the fast 2 Hz blink of error_handler(), i.e. "software problem". */
+void lv_assert_failed(void)
+{
+  error_handler("lvgl", 0);
+}
