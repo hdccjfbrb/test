@@ -35,6 +35,10 @@ static void marquee_exec(void *var, int32_t value)
   lv_obj_set_x((lv_obj_t *)var, value);
 }
 
+/* The only place where the marquee animation is created. Looping is left to
+ * LVGL (LV_ANIM_REPEAT_INFINITE): an earlier version restarted the animation
+ * from a completed_cb, but the restart path forgot to set the callback again,
+ * so the text ran exactly twice and then stopped off-screen. */
 static void marquee_start(void)
 {
   int32_t text_w = lv_obj_get_width(s_marquee);
@@ -47,13 +51,9 @@ static void marquee_start(void)
   lv_anim_set_values(&a, LCD_WIDTH, -text_w);
   lv_anim_set_path_cb(&a, lv_anim_path_linear);
   lv_anim_set_duration(&a, (dist / MARQUEE_PIXELS) * MARQUEE_STEP_MS);
+  /* loop for ever: LVGL restarts the animation itself */
+  lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
   lv_anim_start(&a);
-}
-
-static void marquee_completed_cb(lv_anim_t *a)
-{
-  LV_UNUSED(a);
-  marquee_start();   /* loop forever */
 }
 
 /* ------------------------------------------------------------------------- */
@@ -142,14 +142,5 @@ void board_lvgl_build_ui(void)
 
   /* kick off the marquee once the label has been laid out */
   lv_obj_update_layout(scr);
-  lv_anim_t a;
-  lv_anim_init(&a);
-  lv_anim_set_var(&a, s_marquee);
-  lv_anim_set_exec_cb(&a, marquee_exec);
-  lv_anim_set_values(&a, LCD_WIDTH, -(int32_t)lv_obj_get_width(s_marquee));
-  lv_anim_set_path_cb(&a, lv_anim_path_linear);
-  lv_anim_set_duration(&a, ((uint32_t)(LCD_WIDTH + lv_obj_get_width(s_marquee)) /
-                            MARQUEE_PIXELS) * MARQUEE_STEP_MS);
-  lv_anim_set_completed_cb(&a, marquee_completed_cb);
-  lv_anim_start(&a);
+  marquee_start();
 }
